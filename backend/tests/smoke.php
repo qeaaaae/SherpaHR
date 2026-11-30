@@ -112,6 +112,23 @@ try {
     [$status, $response] = request('GET', '/api/projects/1/tasks');
     check(count($response['data']) === 6, 'initialization does not duplicate or reset data');
     check(request('GET', '/api/tasks/9999')[0] === 404, 'missing task returns 404');
+    [$status, $response] = request('GET', '/api/overview');
+    $overviewIds = array_column($response['data']['items'], 'task_id');
+    check($status === 200 && $response['data']['counts']['total'] >= 4, 'overview lists attention tasks for Anna');
+    check($response['data']['counts']['blocked'] === 2 && $response['data']['counts']['unassigned'] === 1, 'overview counts blocked and unassigned');
+    $item7 = array_values(array_filter($response['data']['items'], fn($i) => $i['task_id'] === 7))[0] ?? null;
+    check($item7 !== null && in_array('unassigned', $item7['reasons'], true) && in_array('stale', $item7['reasons'], true), 'unassigned stale task flagged');
+    $item1 = array_values(array_filter($response['data']['items'], fn($i) => $i['task_id'] === 1))[0] ?? null;
+    check($item1 !== null && $item1['last_comment']['author'] === 'Вера · аналитик', 'overview shows last comment author');
+    check(!in_array(11, $overviewIds, true), 'overview hides other users projects');
+    check(!in_array(4, array_column($response['data']['items'], 'project_id'), true), 'overview excludes archived projects');
+    check(!in_array('done', array_column($response['data']['items'], 'status'), true), 'overview excludes finished tasks');
+    [$status, $response] = request('GET', '/api/overview', null, 3);
+    check(in_array(11, array_column($response['data']['items'], 'task_id'), true), 'Vera sees her own blocked task');
+    check(!in_array(5, array_column($response['data']['items'], 'task_id'), true), 'Vera does not see Boris-only task');
+    [$status, $response] = request('GET', '/api/overview', null, 2);
+    $borisIds = array_column($response['data']['items'], 'task_id');
+    check(in_array(5, $borisIds, true) && !in_array(8, $borisIds, true), 'Boris sees tasks of his projects only');
     check(request('GET', '/api/unknown')[0] === 404, 'unknown route returns 404');
     echo "PASS: $count API checks\n";
 } catch (Throwable $error) {

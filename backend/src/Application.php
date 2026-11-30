@@ -61,7 +61,7 @@ final class Application
         if (preg_match('#^/api/projects/(\d+)/tasks$#', $path, $match)) {
             $project = $this->project((int) $match[1]);
             if ($method === 'GET') {
-                $this->respond($this->all('SELECT t.* FROM tasks t JOIN users u ON u.id=t.assignee_id WHERE t.project_id=? ORDER BY t.id', [$project['id']]));
+                $this->respond($this->all('SELECT t.* FROM tasks t LEFT JOIN users u ON u.id=t.assignee_id WHERE t.project_id=? ORDER BY t.id', [$project['id']]));
                 return;
             }
             if ($method === 'POST') {
@@ -102,8 +102,15 @@ final class Application
             $task = $this->task((int) $match[1]);
             $this->writable($this->project($task['project_id']));
             $data = $this->input();
-            $this->text($data['body'] ?? null, 'Комментарий', 5000, true);
-            throw new ApiError('Добавление комментариев пока не реализовано', 501);
+            $body = $this->text($data['body'] ?? null, 'Комментарий', 5000, true);
+            $stmt = $this->db->prepare('INSERT INTO comments (task_id, user_id, body, created_at) VALUES (?, ?, ?, ?)');
+            $stmt->execute([$task['id'], $this->userId, $body, gmdate('Y-m-d\TH:i:s\Z')]);
+            $this->respond($this->comment((int) $this->db->lastInsertId()), 201);
+            return;
+        }
+        if ($method === 'GET' && $path === '/api/overview') {
+            $this->respond($this->overview());
+            return;
         }
         throw new ApiError('Маршрут не найден', 404);
     }
@@ -195,6 +202,86 @@ final class Application
             throw new ApiError('Задача не найдена', 404);
         }
         return $task;
+    }
+
+    private function overview(): array
+    {
+        $rows = $this->all(
+            'SELECT t.id, t.project_id, p.name AS project_name, t.title, t.status, t.assignee_id, t.due_at, t.updated_at,
+                    lc.author AS last_author, lc.body AS last_body, lc.created_at AS last_created_at
+             FROM tasks t
+             JOIN projects p ON p.id = t.project_id
+             JOIN project_members m ON m.project_id = p.id AND m.user_id = ?
+             LEFT JOIN (
+                 SELECT c1.task_id, u.name AS author, c1.body, c1.created_at
+                 FROM comments c1 JOIN users u ON u.id = c1.user_id
+                 WHERE c1.id = (SELECT MAX(c2.id) FROM comments c2 WHERE c2.task_id = c1.task_id)
+             ) lc ON lc.task_id = t.id
+             WHERE t.status != \'done\' AND p.archived = 0',
+            [$this->userId]
+        );
+        $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+        $staleBefore = $now->modify('-3 days')->format('Y-m-d\TH:i:s\Z');
+        $nowStamp = $now->format('Y-m-d\TH:i:s\Z');
+        $items = [];
+        $counts = ['blocked' => 0, 'overdue' => 0, 'unassigned' => 0, 'stale' => 0];
+        foreach ($rows as $row) {
+            $reasons = [];
+            if ($row['status'] === 'blocked') {
+                $reasons[] = 'blocked';
+            }
+            if ($row['due_at'] !== null && $row['due_at'] < $nowStamp) {
+                $reasons[] = 'overdue';
+            }
+            if ($row['assignee_id'] === null) {
+                $reasons[] = 'unassigned';
+            }
+            $urgent = in_array('blocked', $reasons, true) || in_array('overdue', $reasons, true);
+            if (!$urgent && $row['updated_at'] < $staleBefore) {
+                $reasons[] = 'stale';
+            }
+            if (!$reasons) {
+                continue;
+            }
+            foreach ($reasons as $reason) {
+                ++$counts[$reason];
+            }
+            $items[] = [
+                'task_id' => (int) $row['id'],
+                'project_id' => (int) $row['project_id'],
+                'project_name' => $row['project_name'],
+                'title' => $row['title'],
+                'status' => $row['status'],
+                'assignee_id' => $row['assignee_id'] === null ? null : (int) $row['assignee_id'],
+                'due_at' => $row['due_at'],
+                'updated_at' => $row['updated_at'],
+                'reasons' => $reasons,
+                'last_comment' => $row['last_body'] === null ? null : [
+                    'author' => $row['last_author'],
+                    'created_at' => $row['last_created_at'],
+                    'excerpt' => mb_substr($row['last_body'], 0, 160),
+                ],
+            ];
+        }
+        usort($items, function (array $a, array $b): int {
+            $priority = fn(array $item): int => in_array('blocked', $item['reasons'], true) || in_array('overdue', $item['reasons'], true) ? 0 : 1;
+            return [$priority($a), $a['updated_at'], $a['task_id']] <=> [$priority($b), $b['updated_at'], $b['task_id']];
+        });
+        $counts['total'] = count($items);
+        return [
+            'generated_at' => $nowStamp,
+            'counts' => $counts,
+            'items' => array_slice($items, 0, 100),
+        ];
+    }
+
+    private function comment(int $id): array
+    {
+        $row = $this->one('SELECT c.*, u.name AS author FROM comments c JOIN users u ON u.id=c.user_id WHERE c.id=?', [$id]);
+        if (!$row) {
+            throw new ApiError('Комментарий не найден', 404);
+        }
+        return $row;
     }
 
     private function writable(array $project): void
