@@ -2,7 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Api } from './api';
-import { Comment, Context, Project, Task, TaskDetail, TaskStatus } from './models';
+import { Comment, Context, Overview, OverviewItem, OverviewReason, Project, Task, TaskDetail, TaskStatus } from './models';
 
 @Component({
   selector: 'app-root',
@@ -15,6 +15,8 @@ export class AppComponent {
   context = signal<Context | null>(null);
   projects = signal<Project[]>([]);
   project = signal<Project | null>(null);
+  view = signal<'overview' | 'project'>('overview');
+  overview = signal<Overview | null>(null);
   tasks = signal<Task[]>([]);
   detail = signal<TaskDetail | null>(null);
   loading = signal(false);
@@ -28,6 +30,10 @@ export class AppComponent {
   draft = this.emptyDraft();
   private generation = 0;
   private detailGeneration = 0;
+  private overviewGeneration = 0;
+  readonly reasonLabels: Record<OverviewReason, string> = {
+    blocked: 'Заблокирована', overdue: 'Просрочена', unassigned: 'Без исполнителя', stale: 'Без обновлений',
+  };
   readonly statuses: { value: TaskStatus; label: string }[] = [
     { value: 'open', label: 'Открыта' }, { value: 'in_progress', label: 'В работе' },
     { value: 'blocked', label: 'Заблокирована' }, { value: 'done', label: 'Готово' },
@@ -41,14 +47,16 @@ export class AppComponent {
     this.error.set('');
     this.closeDetail();
     try {
-      const [context, projects] = await Promise.all([
+      const [context, projects, overview] = await Promise.all([
         this.api.request<Context>('/context'), this.api.request<Project[]>('/projects'),
+        this.api.request<Overview>('/overview'),
       ]);
       if (generation !== this.generation) return;
       this.context.set(context);
       this.projects.set(projects);
-      const project = projects.find(p => p.id === this.project()?.id) ?? projects[0];
-      if (project) await this.selectProject(project);
+      this.overview.set(overview);
+      this.project.set(null);
+      this.view.set('overview');
     } catch (error) {
       if (generation === this.generation) this.fail(error);
     } finally {
@@ -62,8 +70,21 @@ export class AppComponent {
     this.projects.set([]);
     this.tasks.set([]);
     this.context.set(null);
+    this.overview.set(null);
+    this.view.set('overview');
     this.notice.set('');
     void this.load();
+  }
+
+  async openOverview(): Promise<void> {
+    const generation = ++this.overviewGeneration;
+    this.view.set('overview');
+    this.project.set(null);
+    this.closeDetail();
+    try {
+      const overview = await this.api.request<Overview>('/overview');
+      if (generation === this.overviewGeneration) this.overview.set(overview);
+    } catch (error) { this.fail(error); }
   }
 
   async selectProject(project: Project): Promise<void> {
@@ -71,6 +92,7 @@ export class AppComponent {
     this.loading.set(true);
     this.error.set('');
     this.notice.set('');
+    this.view.set('project');
     this.project.set(project);
     this.tasks.set([]);
     this.status = '';
@@ -91,7 +113,7 @@ export class AppComponent {
       && task.title.toLocaleLowerCase('ru').includes(this.search.toLocaleLowerCase('ru')));
   }
 
-  async openTask(task: Task): Promise<void> {
+  async openTask(task: { id: number }): Promise<void> {
     const generation = ++this.detailGeneration;
     this.error.set('');
     this.creating.set(false);
@@ -151,6 +173,7 @@ export class AppComponent {
           assignee_id: task.assignee_id, due_at: task.due_at?.slice(0, 16) ?? '',
         };
         this.notice.set('Задача сохранена');
+        this.refreshOverview();
       }
     } catch (error) { if (generation === this.detailGeneration) this.fail(error); }
     finally { this.saving.set(false); }
@@ -169,12 +192,29 @@ export class AppComponent {
       this.detail.update(current => current ? { ...current, comments: [...current.comments, comment] } : current);
       this.comment = '';
       this.notice.set('Комментарий добавлен');
+      this.refreshOverview();
     } catch (error) { if (generation === this.detailGeneration) this.fail(error); }
     finally { this.saving.set(false); }
   }
 
+  async openOverviewItem(item: OverviewItem): Promise<void> {
+    const project = this.projects().find(p => p.id === item.project_id);
+    if (!project) return;
+    await this.selectProject(project);
+    await this.openTask({ id: item.task_id });
+  }
+
+  reasonLabel(reason: OverviewReason): string { return this.reasonLabels[reason]; }
+
   statusLabel(status: string): string { return this.statuses.find(s => s.value === status)?.label ?? status; }
   userName(id: number | null): string { return this.context()?.users.find(u => u.id === id)?.name ?? 'Не назначен'; }
+  private refreshOverview(): void {
+    const userId = this.api.userId;
+    this.api.request<Overview>('/overview')
+      .then(o => { if (userId === this.api.userId) this.overview.set(o); })
+      .catch(() => {});
+  }
+
   private fail(error: unknown): void { this.error.set(error instanceof Error ? error.message : 'Не удалось выполнить запрос'); }
   private emptyDraft(): { title: string; description: string; status: TaskStatus; assignee_id: number | null; due_at: string } {
     return { title: '', description: '', status: 'open', assignee_id: null, due_at: '' };

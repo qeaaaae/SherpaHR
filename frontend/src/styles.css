@@ -294,6 +294,84 @@ tr:last-child td {
   background:#eaf5ed;
   color:#386e47;
 }
+.summary-cards {
+  display:grid;
+  grid-template-columns:repeat(5,minmax(0,1fr));
+  gap:14px;
+  margin-bottom:24px;
+}
+.summary-card {
+  background:#fff;
+  border:1px solid #d8dee4;
+  border-radius:9px;
+  padding:16px 18px;
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+}
+.summary-card strong {
+  font-size:24px;
+  letter-spacing:-.5px;
+}
+.summary-card span {
+  font-size:11px;
+  color:#74808a;
+}
+.summary-card.total {
+  background:#edf6f0;
+  border-color:#d2e8da;
+}
+.summary-card.total strong {
+  color:#245b3e;
+}
+.overview-row {
+  cursor:pointer;
+}
+.overview-row:hover td {
+  background:#f7faf8;
+}
+.project-tag {
+  display:block;
+  font-size:11px;
+  font-weight:400;
+  color:#87939b;
+}
+.reasons {
+  display:inline-flex;
+  gap:5px;
+  flex-wrap:wrap;
+}
+.badge.reason-blocked {
+  background:#fff0e6;
+  color:#9a4d17;
+}
+.badge.reason-overdue {
+  background:#fdeeee;
+  color:#a33327;
+}
+.badge.reason-unassigned {
+  background:#f3f0fd;
+  color:#5b4b9e;
+}
+.badge.reason-stale {
+  background:#eef1f4;
+  color:#596671;
+}
+.last-comment {
+  white-space:normal;
+  min-width:240px;
+  max-width:340px;
+}
+.lc-author {
+  font-weight:600;
+  margin-right:6px;
+}
+.last-comment time {
+  display:block;
+  color:#87939b;
+  font-size:10px;
+  margin-top:4px;
+}
 .footnote {
   color:#919ba3;
   font-size:11px;
@@ -477,5 +555,11 @@ fieldset {
   .project-meta {
     gap:12px;
     flex-wrap:wrap;
+  }
+  .summary-cards {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+  .last-comment {
+    min-width:160px;
   }
 }

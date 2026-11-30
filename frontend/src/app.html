@@ -9,9 +9,13 @@
 </header>
 <div class="shell">
   <nav class="sidebar" aria-label="Проекты">
+    <div class="nav-heading">Ваше внимание</div>
+    <button class="project-link" [class.selected]="view() === 'overview'" [attr.aria-current]="view() === 'overview' ? 'page' : null" (click)="openOverview()">
+      <span class="project-icon">◈</span><span>Обзор<small>Все проекты</small></span>
+    </button>
     <div class="nav-heading">Ваши проекты <span>{{projects().length}}</span></div>
     @for (p of projects(); track p.id) {
-      <button class="project-link" [class.selected]="project()?.id === p.id" [attr.aria-current]="project()?.id === p.id ? 'page' : null" (click)="selectProject(p)">
+      <button class="project-link" [class.selected]="view() === 'project' && project()?.id === p.id" [attr.aria-current]="view() === 'project' && project()?.id === p.id ? 'page' : null" (click)="selectProject(p)">
         <span class="project-icon">{{p.archived ? '▤' : '▧'}}</span><span>{{p.name}}<small>{{p.archived ? 'Архив' : p.task_count + ' задач'}}</small></span>
       </button>
     }
@@ -20,7 +24,38 @@
   <main>
     @if (error()) { <div role="alert" class="alert error">{{error()}}</div> }
     @if (notice()) { <div role="status" class="alert success">{{notice()}}</div> }
-    @if (project(); as p) {
+    @if (view() === 'overview') {
+      <div class="breadcrumb">Обзор</div>
+      <div class="page-heading"><div><h1>Требует внимания</h1><p>Задачи по всем вашим проектам, где может понадобиться ваше участие.</p></div>
+        <button (click)="openOverview()" [disabled]="loading()">Обновить</button>
+      </div>
+      @if (overview(); as o) {
+        <section class="summary-cards" aria-label="Сводка">
+          <div class="summary-card"><strong>{{o.counts.blocked}}</strong><span>Заблокировано</span></div>
+          <div class="summary-card"><strong>{{o.counts.overdue}}</strong><span>Просрочено</span></div>
+          <div class="summary-card"><strong>{{o.counts.unassigned}}</strong><span>Без исполнителя</span></div>
+          <div class="summary-card"><strong>{{o.counts.stale}}</strong><span>Без обновлений 3+ дн.</span></div>
+          <div class="summary-card total"><strong>{{o.counts.total}}</strong><span>Всего задач</span></div>
+        </section>
+        <section class="task-section" aria-label="Задачи, требующие внимания">
+          <div class="toolbar"><h2>Задачи <span>{{o.items.length}}</span></h2></div>
+          <div class="table-scroll"><table><thead><tr><th>Задача</th><th>Причины</th><th>Исполнитель</th><th>Срок</th><th>Обновлена</th><th>Последний комментарий</th></tr></thead><tbody>
+            @for (item of o.items; track item.task_id) {
+              <tr class="overview-row" (click)="openOverviewItem(item)">
+                <td><button class="task-title"><span class="task-number">#{{item.task_id}}</span>{{item.title}}<small class="project-tag">{{item.project_name}}</small></button></td>
+                <td><span class="reasons">@for (r of item.reasons; track r) { <span class="badge reason-{{r}}">{{reasonLabel(r)}}</span> }</span></td>
+                <td>{{userName(item.assignee_id)}}</td>
+                <td>{{item.due_at ? (item.due_at | date:'dd.MM.yyyy HH:mm':'UTC') : 'Без срока'}}</td>
+                <td>{{item.updated_at | date:'dd.MM.yyyy HH:mm':'UTC'}}</td>
+                <td class="last-comment">@if (item.last_comment; as lc) { <span class="lc-author">{{lc.author}}</span> {{lc.excerpt}}<time>{{lc.created_at | date:'dd.MM HH:mm':'UTC'}}</time> } @else { <span class="muted">—</span> }</td>
+              </tr>
+            } @empty { <tr><td colspan="6" class="empty">Сейчас ничего не требует вашего внимания.</td></tr> }
+          </tbody></table></div>
+        </section>
+        <p class="footnote">Сводка на {{o.generated_at | date:'dd.MM.yyyy HH:mm':'UTC'}} UTC. Архивные проекты не учитываются. Время в приложении указано в UTC. Все данные демонстрационные.</p>
+      } @else if (loading()) { <div class="empty" role="status">Загружаем обзор…</div> }
+      @else if (error()) { <button (click)="load()">Повторить загрузку</button> }
+    } @else if (project(); as p) {
       <div class="breadcrumb">Проекты <span>/</span> {{p.archived ? 'Архив' : 'Рабочее пространство'}}</div>
       <div class="page-heading"><div><h1>{{p.name}}</h1><p>{{p.description}}</p></div>
         @if (!p.archived) { <button class="primary" (click)="createTask()" [disabled]="loading() || saving()">＋ Новая задача</button> }
